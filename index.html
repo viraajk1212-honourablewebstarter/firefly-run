@@ -1,0 +1,87 @@
+<meta charset="utf-8">
+<title>Firefly Run</title>
+<meta name="claude:search" content="Firefly Run is a small arcade game on a night-time canvas. Steer a glowing firefly with the mouse, finger or arrow keys, collect golden pollen and dodge falling raindrops. A dodge-and-collect browser game with three lives and a saved best score.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap">
+<style>
+/* Layout: score bar above one tall night-sky canvas. Single dark look. */
+:root{--night:#101a33;--sky:#172647;--glow:#ffe27a;--rain:#7fc4ff;--ink:#eef2ff;--muted:#9aa8cc;--face:Fredoka,system-ui,sans-serif;color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:var(--night);color:var(--ink);font:500 16px/1.4 var(--face);display:flex;flex-direction:column;align-items:center;gap:10px;box-sizing:border-box;padding-block:12px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{width:100%;max-width:640px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums}
+h1{font-size:22px;margin:0;color:var(--glow)}
+#stage{position:relative;flex:1;min-height:320px;width:100%;max-width:640px;background:var(--sky);border-radius:14px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#panel{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:20px;background:rgba(16,26,51,.75)}
+#panel p{margin:0;max-width:32ch}
+button{font:700 18px var(--face);background:var(--glow);color:var(--night);border:0;border-radius:999px;padding:12px 28px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--rain);outline-offset:3px}
+small{color:var(--muted)}
+[hidden]{display:none!important}
+#panel{overflow:auto;justify-content:safe center}
+.row{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;width:100%}
+input{font:500 16px var(--face);background:var(--night);color:var(--ink);border:2px solid var(--muted);border-radius:999px;padding:8px 14px;min-width:0;width:16ch;text-align:center}
+#invite{width:min(100%,34ch)}
+.alt[aria-pressed=true]{background:var(--glow);color:var(--night);border-color:var(--glow)}
+.alt{background:transparent;color:var(--ink);border:2px solid var(--muted);font-size:15px;padding:8px 16px}
+</style>
+<header>
+  <h1>Firefly Run</h1>
+  <div>Pollen <b id="score">0</b> &nbsp; Lives <b id="lives">3</b> &nbsp; Best <b id="best">0</b><span id="goal" hidden> &nbsp; Beat <b id="target">0</b></span></div>
+</header>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div id="panel">
+    <p id="msg">Catch the golden pollen and dodge the rain. You have three lives.</p>
+    <div id="levels" class="row" role="group" aria-label="Difficulty">
+      <button class="alt" data-level="E">Easy</button>
+      <button class="alt" data-level="M">Medium</button>
+      <button class="alt" data-level="H">Hard</button>
+    </div>
+    <button id="go">Start flying</button>
+    <div id="share" class="row" hidden>
+      <input id="invite" readonly aria-label="Challenge message">
+      <button id="copy" class="alt">Copy challenge</button>
+    </div>
+    <form id="join" class="row">
+      <input id="code" placeholder="Friend's code" aria-label="Friend's challenge code" autocomplete="off">
+      <button class="alt">Accept challenge</button>
+    </form>
+    <button id="fresh" class="alt" hidden>Leave challenge</button>
+    <small>Mouse, finger or arrow keys / WASD. Press P to pause.</small>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id), c=$('c'), g=c.getContext('2d');
+const W=400,H=600,STEP=1/60;
+let view={s:1,x:0,y:0},seed=0,rival=null,rainRand,pollenRand,acc=0,state='ready',score=0,lives=3,best=0,t=0,safe=0,last=0,drops=[],pollen,keys={},target=null;
+const LEVELS={E:{name:'Easy',rain:.6,speed:.75},M:{name:'Medium',rain:1,speed:1},H:{name:'Hard',rain:1.6,speed:1.3}};
+let level='M';
+function setLevel(k){level=k;best=0;try{best=+localStorage.getItem(bestKey())||0}catch(e){}for(const b of document.querySelectorAll('[data-level]'))b.setAttribute('aria-pressed',b.dataset.level===k);$('best').textContent=best}
+const bestKey=()=>level==='M'?'fireflyBest':'fireflyBest'+level;
+const me={x:W/2,y:H*.75,r:11};
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let x=Math.imul(a^a>>>15,1|a);x^=x+Math.imul(x^x>>>7,61|x);return((x^x>>>14)>>>0)/4294967296}}
+function course(n){seed=n;rainRand=rng(n);pollenRand=rng(n+99991);pollen=null;newPollen()}
+const randomSeed=()=>1000+Math.floor(Math.random()*9000);
+function size(){const r=c.getBoundingClientRect(),d=devicePixelRatio||1,k=Math.min(r.width/W,r.height/H);view={s:k,x:(r.width-W*k)/2,y:(r.height-H*k)/2};c.width=r.width*d;c.height=r.height*d;g.setTransform(d*k,0,0,d*k,d*view.x,d*view.y)}
+function newPollen(){const old=pollen||{x:me.x,y:me.y};do{pollen={x:25+pollenRand()*(W-50),y:50+pollenRand()*(H-80)}}while(Math.hypot(pollen.x-old.x,pollen.y-old.y)<120)}
+function hud(){ $('score').textContent=score;$('lives').textContent=lives;$('best').textContent=best }
+function show(msg,label){$('levels').hidden=!!rival||state==='paused';$('share').hidden=state!=='over';$('join').hidden=state==='paused';$('fresh').hidden=!rival||state==='paused';$('msg').textContent=msg;$('go').textContent=label;$('panel').hidden=false;$('go').focus()}
+function start(){if(state!=='paused'){score=0;lives=3;t=0;safe=1;acc=0;drops=[];me.x=W/2;me.y=H*.75;course(rival?rival.seed:randomSeed());hud()}target=null;keys={};state='play';$('panel').hidden=true;$('go').blur()}
+function pause(){if(state==='play'){state='paused';show('Paused.','Keep flying')}}
+function step(dt){t+=dt;safe-=dt;const k=(a,b)=>keys[a]||keys[b]?1:0;const dx=k('arrowright','d')-k('arrowleft','a'),dy=k('arrowdown','s')-k('arrowup','w');if(dx||dy){target=null;const n=Math.hypot(dx,dy);me.x+=dx/n*320*dt;me.y+=dy/n*320*dt}else if(target){const x=target.x-me.x,y=target.y-me.y,n=Math.hypot(x,y),m=Math.min(n,420*dt);if(n){me.x+=x/n*m;me.y+=y/n*m}}me.x=Math.max(me.r,Math.min(W-me.r,me.x));me.y=Math.max(me.r,Math.min(H-me.r,me.y));const spawn=rainRand(),x=rainRand()*W,speed=rainRand();const L=LEVELS[level];if(spawn<dt*Math.min(1.3+t*.07,7)*L.rain)drops.push({x,y:-12,v:(130+speed*80+Math.min(t*2.5,150))*L.speed});for(const d of drops){d.y+=d.v*dt;if(safe<=0&&Math.hypot(d.x-me.x,d.y-me.y)<me.r+4){lives--;safe=1.5;d.y=H+99;hud()}}drops=drops.filter(d=>d.y<H+15);if(Math.hypot(pollen.x-me.x,pollen.y-me.y)<me.r+10){score++;newPollen();hud()}if(lives<=0){state='over';const record=score>best;if(record){best=score;try{localStorage.setItem(bestKey(),best)}catch(e){}}hud();let msg=(record?'New best! ':'Rained out. ')+'You caught '+score+' pollen.';if(rival)msg=score>rival.score?'You win! '+score+' against '+rival.score+'.':score===rival.score?'A tie at '+score+'.':'Not yet. You got '+score+', your friend got '+rival.score+'.';$('invite').value='Beat my '+score+' on '+LEVELS[level].name+' in Firefly Run! Code: '+seed+'-'+score+'-'+level;$('copy').textContent='Copy challenge';show(msg,rival?'Try this course again':'Fly again')}}
+function orb(x,y,r,glow){const f=g.createRadialGradient(x,y,0,x,y,glow);f.addColorStop(0,'rgba(255,226,122,.55)');f.addColorStop(1,'rgba(255,226,122,0)');g.fillStyle=f;g.beginPath();g.arc(x,y,glow,0,7);g.fill();g.fillStyle='#ffe27a';g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function draw(){g.clearRect(-W*3,-H,W*7,H*3);g.strokeStyle='rgba(154,168,204,.35)';g.lineWidth=1;g.strokeRect(0,0,W,H);g.fillStyle='#9aa8cc';for(let i=0;i<40;i++)g.fillRect(i*97%W,i*61%(H*.7),1.5,1.5);g.strokeStyle='#7fc4ff';g.lineWidth=3;g.lineCap='round';for(const d of drops){g.beginPath();g.moveTo(d.x,d.y-9);g.lineTo(d.x,d.y);g.stroke()}if(pollen)orb(pollen.x,pollen.y,6,22+Math.sin(t*5)*4);if(safe>0&&Math.floor(safe*10)%2)return;g.fillStyle='rgba(238,242,255,.6)';const flap=4+Math.sin(performance.now()/40)*2;for(const s of[-1,1]){g.beginPath();g.ellipse(me.x+s*9,me.y-8,6,flap,s*.6,0,7);g.fill()}orb(me.x,me.y,me.r,38);g.fillStyle='#101a33';for(const s of[-4,4]){g.beginPath();g.arc(me.x+s,me.y-2,2,0,7);g.fill()}}
+function loop(now){const dt=Math.min((now-last)/1000||0,.05);last=now;if(state==='play'){acc+=dt;while(acc>=STEP&&state==='play'){step(STEP);acc-=STEP}}draw();requestAnimationFrame(loop)}
+const point=e=>{const r=c.getBoundingClientRect();target={x:(e.clientX-r.left-view.x)/view.s,y:(e.clientY-r.top-view.y)/view.s}};
+c.addEventListener('pointermove',point);c.addEventListener('pointerdown',point);
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;const k=e.key.toLowerCase();if(k.startsWith('arrow'))e.preventDefault();if(k==='p'){state==='paused'?start():pause();return}keys[k]=true});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);addEventListener('blur',()=>{keys={};pause()});addEventListener('resize',size);
+$('go').addEventListener('click',start);
+$('join').addEventListener('submit',e=>{e.preventDefault();const m=$('code').value.match(/(\d{4})-(\d{1,4})(?:-([EMH]))?\s*$/i);if(!m){$('msg').textContent='That code did not work. It looks like 4821-17-M.';return}rival={seed:+m[1],score:+m[2]};setLevel((m[3]||'M').toUpperCase());$('target').textContent=rival.score;$('goal').hidden=false;$('code').value='';state='ready';start()});
+$('fresh').addEventListener('click',()=>{rival=null;$('goal').hidden=true;state='ready';start()});
+$('copy').addEventListener('click',()=>{const box=$('invite'),fail=()=>{box.select();$('copy').textContent='Selected, now copy it'};try{navigator.clipboard.writeText(box.value).then(()=>$('copy').textContent='Copied',fail)}catch(e){fail()}});
+for(const b of document.querySelectorAll('[data-level]'))b.addEventListener('click',()=>setLevel(b.dataset.level));
+setLevel('M');size();course(randomSeed());requestAnimationFrame(loop);
+</script>
